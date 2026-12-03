@@ -108,6 +108,7 @@ interface ActionsMenuProps extends Pick<
   items: (kit: MenuKit) => React.ReactNode
   ariaLabel?: string
   contentClassName?: string
+  modal?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }
@@ -129,6 +130,7 @@ export function ActionsMenu({
   children,
   contentClassName,
   items,
+  modal,
   onCloseAutoFocus,
   onOpenChange,
   open,
@@ -136,7 +138,7 @@ export function ActionsMenu({
   sideOffset = 6
 }: ActionsMenuProps) {
   return (
-    <DropdownMenu onOpenChange={onOpenChange} open={open}>
+    <DropdownMenu modal={modal} onOpenChange={onOpenChange} open={open}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent
         align={align}

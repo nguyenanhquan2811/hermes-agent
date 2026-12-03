@@ -1483,7 +1483,13 @@ const AssistantActionBar: FC<MessageActionProps & { durationS?: number }> = ({
                 </>
               )}
             >
-              <Button aria-label={copy.moreActions} size="icon" type="button" variant="ghost">
+              <Button
+                aria-label={copy.moreActions}
+                data-slot="aui_assistant-touch-more"
+                size="icon"
+                type="button"
+                variant="ghost"
+              >
                 <MoreHorizontal className="size-3.5" />
               </Button>
             </ActionsMenu>

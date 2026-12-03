@@ -1,5 +1,7 @@
+import { useActionBarEdit } from '@assistant-ui/core/react'
 import { ActionBarPrimitive, BranchPickerPrimitive, MessagePrimitive, useAuiState } from '@assistant-ui/react'
 import { useStore } from '@nanostores/react'
+import { EllipsisVertical } from 'lucide-react'
 import { type FC, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { DirectiveContent } from '@/components/assistant-ui/directive-text'
@@ -17,6 +19,7 @@ import { MessageTimelineTimestamp } from '@/components/assistant-ui/thread/timel
 import { type RestoreMessageTarget } from '@/components/assistant-ui/thread/types'
 import { useMessageReactions } from '@/components/assistant-ui/thread/use-message-reactions'
 import { UserMessageText } from '@/components/assistant-ui/thread/user-message-text'
+import { ActionsMenu, renderActionItem } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
@@ -250,12 +253,8 @@ function isChipOnlyTurn(hasBody: boolean, attachmentRefs: readonly string[]): bo
 }
 
 interface UserBubbleActionsProps {
-  fullText: string
-  messageId: string
   onCancel?: () => Promise<void> | void
-  onRequestRestoreConfirm?: (messageId: string, target: RestoreMessageTarget) => void
-  runtimeUserOrdinal: RestoreMessageTarget['userOrdinal']
-  showRestore: boolean
+  onRestore?: () => void
   showStop: boolean
   touch: boolean
 }
@@ -263,19 +262,10 @@ interface UserBubbleActionsProps {
 /** Bottom-right cluster: when it was sent, then Stop or Restore. Its fill
  *  masks the last line's tail while shown. Touch has no hover, so Stop/Restore
  *  stay visible there and a cluster with neither is not rendered. */
-const UserBubbleActions: FC<UserBubbleActionsProps> = ({
-  fullText,
-  messageId,
-  onCancel,
-  onRequestRestoreConfirm,
-  runtimeUserOrdinal,
-  showRestore,
-  showStop,
-  touch
-}) => {
+const UserBubbleActions: FC<UserBubbleActionsProps> = ({ onCancel, onRestore, showStop, touch }) => {
   const copy = useI18n().t.assistant.thread
 
-  if (touch && !showStop && !showRestore) {
+  if (touch && !showStop && !onRestore) {
     return null
   }
 
@@ -288,7 +278,7 @@ const UserBubbleActions: FC<UserBubbleActionsProps> = ({
           : 'opacity-0 group-hover/user-message:opacity-100 group-hover/user-message:transition-none group-focus-within/user-message:opacity-100'
       )}
     >
-      {!touch && <MessageHoverTime className={cn(!showStop && !showRestore && 'pr-0.5')} />}
+      {!touch && <MessageHoverTime className={cn(!showStop && !onRestore && 'pr-0.5')} />}
       {showStop ? (
         <button
           aria-label={copy.stop}
@@ -302,7 +292,7 @@ const UserBubbleActions: FC<UserBubbleActionsProps> = ({
         >
           {StopGlyph}
         </button>
-      ) : showRestore ? (
+      ) : onRestore ? (
         <Tip label={copy.restoreFromHere}>
           <button
             aria-label={copy.restoreCheckpoint}
@@ -310,11 +300,7 @@ const UserBubbleActions: FC<UserBubbleActionsProps> = ({
             onClick={event => {
               event.preventDefault()
               event.stopPropagation()
-              triggerHaptic('selection')
-              onRequestRestoreConfirm?.(messageId, {
-                text: fullText,
-                userOrdinal: runtimeUserOrdinal
-              })
+              onRestore()
             }}
             onPointerDown={event => {
               event.preventDefault()
@@ -397,6 +383,112 @@ function TouchUserBubble({
   )
 }
 
+interface CompactUserBubbleProps extends Pick<
+  TouchUserBubbleProps,
+  'children' | 'expandable' | 'expanded' | 'onToggleExpanded'
+> {
+  onRestore?: () => void
+  onStop?: () => Promise<void> | void
+  readOnly: boolean
+}
+
+function CompactUserBubble({
+  children,
+  expandable,
+  expanded,
+  onToggleExpanded,
+  onRestore,
+  onStop,
+  readOnly
+}: CompactUserBubbleProps) {
+  const copy = useI18n().t.assistant.thread
+  const { disabled, edit } = useActionBarEdit()
+  const canEdit = !readOnly && !disabled
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  // A non-modal menu keeps the anchor interactive while WebKit finishes the
+  // tap. The click opens it after the gesture; Radix owns its keyboard path.
+  return (
+    <div
+      className={cn(USER_BUBBLE_BASE_CLASS, 'flex-row items-start gap-0 border-(--ui-stroke-tertiary) py-0 ps-2 pe-0')}
+    >
+      <div
+        className="min-w-0 flex-1 cursor-text py-1.5 text-[length:var(--conversation-text-font-size)] leading-(--dt-line-height) text-foreground/95"
+        data-selectable-text="true"
+      >
+        {children}
+      </div>
+      {expandable && (
+        <Button
+          aria-expanded={expanded}
+          aria-label={copy.expandMessage}
+          data-slot="aui_user-touch-expand"
+          onClick={() => {
+            triggerHaptic('selection')
+            onToggleExpanded()
+          }}
+          size="icon"
+          variant="ghost"
+        >
+          <Codicon name={expanded ? 'chevron-up' : 'chevron-down'} />
+        </Button>
+      )}
+      {(canEdit || onRestore) && (
+        <ActionsMenu
+          ariaLabel={copy.moreActions}
+          items={kit => (
+            <>
+              {canEdit &&
+                renderActionItem(kit, {
+                  className: 'min-h-11',
+                  icon: 'edit',
+                  label: copy.editMessage,
+                  onSelect: () => {
+                    notifyThreadEditOpen()
+                    edit()
+                  }
+                })}
+              {onRestore &&
+                renderActionItem(kit, {
+                  className: 'min-h-11',
+                  icon: 'discard',
+                  label: copy.restoreCheckpoint,
+                  onSelect: onRestore
+                })}
+            </>
+          )}
+          modal={false}
+          onOpenChange={setMenuOpen}
+          open={menuOpen}
+        >
+          <Button
+            aria-label={copy.moreActions}
+            className="focus-visible:ring-inset"
+            data-slot="aui_user-mobile-more"
+            onClick={() => setMenuOpen(value => !value)}
+            onPointerDownCapture={event => event.stopPropagation()}
+            size="icon"
+            variant="ghost"
+          >
+            <EllipsisVertical aria-hidden className="size-4" />
+          </Button>
+        </ActionsMenu>
+      )}
+      {onStop && (
+        <Button
+          aria-label={copy.stop}
+          data-slot="aui_user-mobile-stop"
+          onClick={() => void onStop()}
+          size="icon"
+          variant="ghost"
+        >
+          {StopGlyph}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** Sticky human bubbles clamp with a soft fade so a long prompt doesn't
  *  dominate the viewport while the response streams underneath. On a mouse the
  *  clamp lifts only in the edit composer (see styles.css), never on hover.
@@ -457,9 +549,10 @@ function useUserBubbleClamp(readOnly: boolean, touch: boolean) {
 }
 
 export const UserMessage: FC<{
+  compact?: boolean
   onCancel?: () => Promise<void> | void
   onRequestRestoreConfirm?: (messageId: string, target: RestoreMessageTarget) => void
-}> = ({ onCancel, onRequestRestoreConfirm }) => {
+}> = ({ compact = false, onCancel, onRequestRestoreConfirm }) => {
   const { t } = useI18n()
   const copy = t.assistant.thread
   const touch = useStore($touchPointer)
@@ -503,7 +596,11 @@ export const UserMessage: FC<{
   // edited, restored, or stopped from here. The bubble stays a button that
   // toggles the 2-line clamp so long prompts are still fully readable.
   const readOnly = isWatchWindow()
-  const { bodyClamped, clampActive, clampInnerRef, expanded, setExpanded } = useUserBubbleClamp(readOnly, touch)
+
+  const { bodyClamped, clampActive, clampInnerRef, expanded, setExpanded } = useUserBubbleClamp(
+    readOnly,
+    touch || compact
+  )
 
   // Injected background-process notification, not a human prompt — render the
   // compact system-style notice (after all hooks above have run).
@@ -540,6 +637,13 @@ export const UserMessage: FC<{
   // isn't — including mid-stream on older prompts, since the action interrupts
   // the live turn before rewinding.
   const showRestore = !readOnly && !showStop && Boolean(onRequestRestoreConfirm) && hasBody
+
+  const requestRestore = showRestore
+    ? () => {
+        triggerHaptic('selection')
+        onRequestRestoreConfirm?.(messageId, { text: messageText, userOrdinal: runtimeUserOrdinal })
+      }
+    : undefined
 
   const bubbleClassName = cn(
     USER_BUBBLE_BASE_CLASS,
@@ -622,7 +726,18 @@ export const UserMessage: FC<{
                       }
                 }
               >
-                {touch ? (
+                {compact ? (
+                  <CompactUserBubble
+                    expandable={bodyClamped}
+                    expanded={expanded}
+                    onRestore={requestRestore}
+                    onStop={showStop ? onCancel : undefined}
+                    onToggleExpanded={() => setExpanded(value => !value)}
+                    readOnly={readOnly}
+                  >
+                    {bubbleContent}
+                  </CompactUserBubble>
+                ) : touch ? (
                   <TouchUserBubble
                     className={bubbleClassName}
                     editable={!readOnly}
@@ -686,16 +801,9 @@ export const UserMessage: FC<{
                     </button>
                   </ActionBarPrimitive.Edit>
                 )}
-                <UserBubbleActions
-                  fullText={messageText}
-                  messageId={messageId}
-                  onCancel={onCancel}
-                  onRequestRestoreConfirm={onRequestRestoreConfirm}
-                  runtimeUserOrdinal={runtimeUserOrdinal}
-                  showRestore={showRestore}
-                  showStop={showStop}
-                  touch={touch}
-                />
+                {!compact && (
+                  <UserBubbleActions onCancel={onCancel} onRestore={requestRestore} showStop={showStop} touch={touch} />
+                )}
               </div>
             </ReactionPicker>
             {/* Below the bubble, same register as the assistant action row:
