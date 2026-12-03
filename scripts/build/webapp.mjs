@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Pure browser-renderer compilation. The workspace is prepared by the caller
 // (apps/desktop/scripts/build-webapp.mjs); the receipt certifies the checkout.
+import { createHash } from 'node:crypto'
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -64,6 +65,30 @@ export function keepPreviousGeneration(previous, next) {
   return kept
 }
 
+function homeScreenMetadata() {
+  const source = JSON.stringify({
+    name: 'Hermes', short_name: 'Hermes', display: 'standalone',
+    // Resolve against the manifest URL, including under a reverse-proxy mount.
+    start_url: '../', scope: '../',
+    icons: [{ src: '../apple-touch-icon.png', sizes: '1024x1024', type: 'image/png' }],
+  })
+  // The gateway already serves /assets/ without a session and caches it immutably.
+  const hash = createHash('sha256').update(source).digest('hex').slice(0, 16)
+  const fileName = `assets/hermes-${hash}.webmanifest`
+  return {
+    name: 'hermes:webapp-home-screen',
+    transformIndexHtml: {
+      // After Vite's relative-base rewrite: the gateway prefixes absolute /assets/ URLs.
+      order: 'post',
+      handler: () => [
+        { tag: 'link', attrs: { rel: 'manifest', href: `/${fileName}` } },
+        { tag: 'meta', attrs: { name: 'apple-mobile-web-app-capable', content: 'yes' } },
+      ],
+    },
+    generateBundle() { this.emitFile({ type: 'asset', fileName, source }) },
+  }
+}
+
 export async function buildWebapp({ source, workspace, out }) {
   if (!workspace) throw new Error('A prepared Webapp workspace is required')
   const app = 'apps/desktop'
@@ -86,6 +111,7 @@ export async function buildWebapp({ source, workspace, out }) {
       root: join(workspace, app),
       configLoader: 'runner',
       cacheDir: join(scratch, 'vite-cache'),
+      plugins: [homeScreenMetadata()],
       build: { outDir: product, emptyOutDir: true, manifest: manifestName },
     })
     if (!existsSync(join(product, 'index.html'))) throw new Error('Webapp build did not produce index.html')

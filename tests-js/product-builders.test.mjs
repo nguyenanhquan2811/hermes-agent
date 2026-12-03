@@ -398,6 +398,37 @@ function webappSource(source) {
   put(source, 'web/package.json', '{"name":"web"}')
 }
 
+test('the Webapp build publishes standalone Home Screen metadata with a mount-relative manifest', async () => {
+  const { buildWebapp } = await import('../scripts/build/webapp.mjs')
+  const root = fixture()
+  webappSource(root)
+  dependency(root, '', 'vite')
+  put(root, 'apps/desktop/vite.config.mjs', 'export default { base: "./" }')
+  put(root, 'apps/desktop/index.html', '<html><head></head><body><script type="module" src="/src/main.ts"></script></body></html>')
+  put(root, 'apps/desktop/public/apple-touch-icon.png', 'test icon')
+  const out = path.join(root, 'apps/desktop/dist-webapp')
+  const { index } = await buildWebapp({ source: root, workspace: root, out })
+  const { JSDOM } = await import('jsdom')
+  const { head } = new JSDOM(readFileSync(index, 'utf8')).window.document
+  const links = head.querySelectorAll('link[rel="manifest"]')
+  expect(links).toHaveLength(1)
+  const apple = head.querySelectorAll('meta[name="apple-mobile-web-app-capable"]')
+  expect(apple).toHaveLength(1)
+  expect(apple[0].content).toBe('yes')
+  const href = links[0].getAttribute('href')
+  expect(href).toMatch(/^\/assets\/[^/]+\.webmanifest$/)
+  const manifest = JSON.parse(readFileSync(path.join(out, href), 'utf8'))
+  expect(manifest.display).toBe('standalone')
+  for (const mount of ['/', '/hermes/']) {
+    const origin = 'https://example.test'
+    const url = new URL(mount.slice(0, -1) + href, origin)
+    expect(new URL(manifest.start_url, url).href).toBe(origin + mount)
+    expect(new URL(manifest.scope, url).href).toBe(origin + mount)
+    const icon = new URL(manifest.icons[0].src, url)
+    expect(icon.href).toBe(origin + mount + 'apple-touch-icon.png')
+  }
+}, 30_000)
+
 test('the Webapp receipt certifies its checkout inputs, not the workspace it compiled in', async () => {
   const { productCurrent } = await import('../scripts/build/freshness.mjs')
   const { buildWebapp } = await import('../scripts/build/webapp.mjs')
